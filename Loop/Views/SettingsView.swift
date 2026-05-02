@@ -275,6 +275,7 @@ extension SettingsView {
                 therapySettings: viewModel.therapySettings(),
                 sensitivityOverridesEnabled: FeatureFlags.sensitivityOverridesEnabled,
                 adultChildInsulinModelSelectionEnabled: FeatureFlags.adultChildInsulinModelSelectionEnabled,
+                settingsProvider: viewModel.settingsProvider,
                 delegate: viewModel.therapySettingsViewModelDelegate
             )
         )

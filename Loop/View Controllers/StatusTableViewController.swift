@@ -1640,6 +1640,15 @@ final class StatusTableViewController: LoopChartsTableViewController {
                                           availableSupports: supportManager.availableSupports,
                                           isOnboardingComplete: onboardingManager.isComplete,
                                           therapySettingsViewModelDelegate: deviceManager,
+                                          settingsProvider: { [weak self] in
+                                              let realSettings = try await self?.deviceManager.settingsManager.settingsStore.getStoredSettings() ?? []
+                                              #if targetEnvironment(simulator)
+                                              if realSettings.count < 2 {
+                                                  return realSettings + StatusTableViewController.simulatedSettingsHistory()
+                                              }
+                                              #endif
+                                              return realSettings
+                                          },
                                           delegate: self)
         let hostingController = DismissibleHostingController(
             rootView: SettingsView(viewModel: viewModel, localizedAppNameAndVersion: supportManager.localizedAppNameAndVersion)
@@ -2270,3 +2279,65 @@ extension StatusTableViewController: ServicesViewModelDelegate {
         show(settingsViewController, sender: self)
     }
 }
+
+// MARK: - Simulated Settings History (Simulator Only)
+
+#if targetEnvironment(simulator)
+extension StatusTableViewController {
+    static func simulatedSettingsHistory() -> [StoredSettings] {
+        let mgdL = HKUnit.milligramsPerDeciliter
+        let isfUnit = mgdL.unitDivided(by: .internationalUnit())
+
+        func daysAgo(_ n: Int) -> Date {
+            Calendar.current.date(byAdding: .day, value: -n, to: Date())!
+        }
+
+        var settings: [StoredSettings] = []
+        for i in 0..<20 {
+            let baseRate = 0.55 + Double(i % 7) * 0.05
+            let maxBasal = 3.5 + Double(i % 4) * 0.5
+            let threshold = 55.0 + Double(i % 4) * 5.0
+            let carbRatio = 10.0 + Double(i % 5)
+            let isf = 40.0 + Double(i % 5) * 5.0
+            let targetLow = 95.0 + Double(i % 4) * 5.0
+            let targetHigh = targetLow + 15.0
+
+            settings.append(StoredSettings(
+                date: daysAgo(i * 4),
+                glucoseTargetRangeSchedule: GlucoseRangeSchedule(unit: mgdL, dailyItems: [
+                    RepeatingScheduleValue(startTime: 0, value: DoubleRange(minValue: targetLow, maxValue: targetHigh)),
+                    RepeatingScheduleValue(startTime: 21600, value: DoubleRange(minValue: targetLow - 5, maxValue: targetHigh - 5)),
+                    RepeatingScheduleValue(startTime: 43200, value: DoubleRange(minValue: targetLow, maxValue: targetHigh)),
+                ]),
+                preMealTargetRange: HKQuantity(unit: mgdL, doubleValue: 75 + Double(i % 3) * 5)...HKQuantity(unit: mgdL, doubleValue: 90 + Double(i % 3) * 5),
+                workoutTargetRange: HKQuantity(unit: mgdL, doubleValue: 130 + Double(i % 3) * 10)...HKQuantity(unit: mgdL, doubleValue: 150 + Double(i % 3) * 10),
+                maximumBasalRatePerHour: maxBasal,
+                maximumBolus: 6.0 + Double(i % 3) * 2.0,
+                suspendThreshold: GlucoseThreshold(unit: mgdL, value: threshold),
+                defaultRapidActingModel: StoredInsulinModel(
+                    modelType: i % 4 == 0 ? .rapidChild : .rapidAdult,
+                    delay: 600, actionDuration: 21600, peakActivity: 10800
+                ),
+                basalRateSchedule: BasalRateSchedule(dailyItems: [
+                    RepeatingScheduleValue(startTime: 0, value: baseRate),
+                    RepeatingScheduleValue(startTime: 10800, value: baseRate - 0.1),
+                    RepeatingScheduleValue(startTime: 21600, value: baseRate + 0.15),
+                    RepeatingScheduleValue(startTime: 43200, value: baseRate + 0.1),
+                    RepeatingScheduleValue(startTime: 64800, value: baseRate),
+                ]),
+                insulinSensitivitySchedule: InsulinSensitivitySchedule(unit: isfUnit, dailyItems: [
+                    RepeatingScheduleValue(startTime: 0, value: isf),
+                    RepeatingScheduleValue(startTime: 21600, value: isf - 5),
+                    RepeatingScheduleValue(startTime: 43200, value: isf + 5),
+                ]),
+                carbRatioSchedule: CarbRatioSchedule(unit: .gram(), dailyItems: [
+                    RepeatingScheduleValue(startTime: 0, value: carbRatio),
+                    RepeatingScheduleValue(startTime: 21600, value: carbRatio - 2),
+                    RepeatingScheduleValue(startTime: 43200, value: carbRatio),
+                ])
+            ))
+        }
+        return settings
+    }
+}
+#endif
