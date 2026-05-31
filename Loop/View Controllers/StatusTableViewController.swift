@@ -1641,10 +1641,13 @@ final class StatusTableViewController: LoopChartsTableViewController {
                                           isOnboardingComplete: onboardingManager.isComplete,
                                           therapySettingsViewModelDelegate: deviceManager,
                                           settingsProvider: { [weak self] in
-                                              let realSettings = try await self?.deviceManager.settingsManager.settingsStore.getStoredSettings() ?? []
+                                              // fetch last 12 months — therapy history UI is a trend view, not an exhaustive log.
+                                              let oneYearAgo = Calendar.current.date(byAdding: .year, value: -1, to: Date())
+                                              let realSettings = try await self?.deviceManager.settingsManager.settingsStore.getStoredSettings(start: oneYearAgo) ?? []
+                                              // Simulator-only stub data; only used when there's no real history, to preserve the newest-first ordering downstream consumers rely on.
                                               #if targetEnvironment(simulator)
-                                              if realSettings.count < 2 {
-                                                  return realSettings + StatusTableViewController.simulatedSettingsHistory()
+                                              if realSettings.isEmpty {
+                                                  return StatusTableViewController.simulatedSettingsHistory()
                                               }
                                               #endif
                                               return realSettings
@@ -2284,6 +2287,11 @@ extension StatusTableViewController: ServicesViewModelDelegate {
 
 #if targetEnvironment(simulator)
 extension StatusTableViewController {
+    // NOTE: A near-identical fixture generator exists for SwiftUI previews in
+    // LoopKitUI/Views/Settings Editors/TherapySettingHistoryView.swift (`generateLongHistory()`).
+    // They intentionally diverge (count, cadence, fields populated) — this one is the
+    // production-realistic simulator fixture; the other is preview-only. Keep them in sync
+    // in spirit: changes to the StoredSettings shape likely need to land in both.
     static func simulatedSettingsHistory() -> [StoredSettings] {
         let mgdL = HKUnit.milligramsPerDeciliter
         let isfUnit = mgdL.unitDivided(by: .internationalUnit())
