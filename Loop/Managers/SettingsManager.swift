@@ -26,6 +26,9 @@ class SettingsManager {
 
     let settingsStore: SettingsStore
 
+    /// Permanent log of therapy settings changes, shown in the History tab of Therapy Settings.
+    let therapySettingsHistory: TherapySettingsHistoryStore
+
     var remoteDataServicesManager: RemoteDataServicesManager?
 
     var deviceStatusProvider: DeviceStatusProvider?
@@ -45,6 +48,17 @@ class SettingsManager {
     init(cacheStore: PersistenceController, expireAfter: TimeInterval, alertMuter: AlertMuter)
     {
         settingsStore = SettingsStore(store: cacheStore, expireAfter: expireAfter)
+        let settingsStore = settingsStore
+        var simulatedHistory: (() -> [StoredSettings])?
+        #if targetEnvironment(simulator)
+        simulatedHistory = { TherapySettingsHistorySimulation.history(endingBefore: Calendar.current.date(byAdding: .day, value: -3, to: Date())!) }
+        #endif
+        therapySettingsHistory = TherapySettingsHistoryStore(
+            directoryURL: cacheStore.directoryURL,
+            // Recovers the last few days of changes from the settings cache the first time.
+            bootstrapSource: { try await settingsStore.getStoredSettings() },
+            simulatedHistory: simulatedHistory
+        )
         self.alertMuter = alertMuter
 
         if let storedSettings = settingsStore.latestSettings {
@@ -159,6 +173,11 @@ class SettingsManager {
         }
 
         latestSettings = mergedSettings
+
+        // Record before the early return below: the history must reflect every therapy
+        // change, even while remote notification registration is still pending.
+        let therapySettingsHistory = therapySettingsHistory
+        Task { await therapySettingsHistory.record(mergedSettings) }
 
         if remoteNotificationRegistrationResult == nil && FeatureFlags.remoteCommandsEnabled {
             // remote notification registration not finished
